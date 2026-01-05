@@ -1,0 +1,304 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Grant Standard Bidding Quiz</title>
+    <style>
+        :root {
+            --green-felt: #35654d;
+            --card-bg: #fff;
+            --highlight: #e0f7fa;
+        }
+        body {
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+            background-color: var(--green-felt);
+            color: #333;
+            margin: 0;
+            padding: 20px;
+        }
+        .container {
+            max-width: 800px;
+            margin: 0 auto;
+            background: #f9f9f9;
+            padding: 30px;
+            border-radius: 8px;
+            box-shadow: 0 4px 15px rgba(0,0,0,0.3);
+        }
+        h1, h2 { text-align: center; color: #2c3e50; }
+        
+        /* Setup Screen */
+        .category-grid {
+            display: grid;
+            grid-template-columns: repeat(auto-fill, minmax(200px, 1fr));
+            gap: 10px;
+            margin-bottom: 20px;
+        }
+        .cat-label {
+            background: #eee;
+            padding: 10px;
+            border-radius: 4px;
+            cursor: pointer;
+            display: block;
+        }
+        .cat-label:hover { background: #ddd; }
+        input[type="checkbox"] { margin-right: 10px; }
+
+        /* Quiz Screen */
+        .hidden { display: none; }
+        
+        .bid-card {
+            border: 1px solid #ccc;
+            border-radius: 8px;
+            background: white;
+            margin-bottom: 15px;
+            overflow: hidden;
+        }
+        
+        .bid-row {
+            display: flex;
+            border-bottom: 1px solid #eee;
+        }
+        .bid-row:last-child { border-bottom: none; }
+        
+        .bid-call {
+            width: 80px;
+            padding: 15px;
+            font-weight: bold;
+            font-size: 1.2em;
+            background: #f0f0f0;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            border-right: 1px solid #ccc;
+        }
+        
+        .bid-explain-box {
+            flex-grow: 1;
+            padding: 15px;
+            cursor: pointer;
+            position: relative;
+        }
+        
+        .bid-explain-box:hover { background: var(--highlight); }
+
+        .reveal-text {
+            color: #777;
+            font-style: italic;
+            font-size: 0.9em;
+        }
+
+        .answer {
+            display: none;
+            color: #222;
+            margin-top: 5px;
+            line-height: 1.4;
+        }
+        
+        .bid-explain-box.revealed .reveal-text { display: none; }
+        .bid-explain-box.revealed .answer { display: block; animation: fadeIn 0.3s; }
+
+        /* Utility */
+        .red { color: #d00; }
+        .black { color: #000; }
+        
+        button.action-btn {
+            background: #2c3e50;
+            color: white;
+            border: none;
+            padding: 12px 24px;
+            font-size: 1em;
+            border-radius: 4px;
+            cursor: pointer;
+            display: block;
+            margin: 20px auto;
+        }
+        button.action-btn:hover { background: #34495e; }
+        
+        @keyframes fadeIn {
+            from { opacity: 0; }
+            to { opacity: 1; }
+        }
+    </style>
+</head>
+<body>
+
+<div class="container" id="setup-screen">
+    <h1>Grant Standard Quiz</h1>
+    <p style="text-align:center;">Select categories to practice:</p>
+    <div class="category-grid" id="category-list">
+        <!-- Categories injected here by JS -->
+    </div>
+    <button class="action-btn" onclick="startQuiz()">Start Quiz (5 Hands)</button>
+</div>
+
+<div class="container hidden" id="quiz-screen">
+    <div style="display:flex; justify-content:space-between; align-items:center;">
+        <h2 id="category-display">Category</h2>
+        <span>Hand <span id="current-count">1</span> of 5</span>
+    </div>
+    <hr>
+    
+    <div id="auction-container">
+        <!-- Bids go here -->
+    </div>
+
+    <button class="action-btn" id="next-btn" onclick="nextHand()">Next Hand</button>
+</div>
+
+<div class="container hidden" id="result-screen">
+    <h1>Quiz Complete!</h1>
+    <p style="text-align:center;">Great job reviewing your Grant Standard bids.</p>
+    <button class="action-btn" onclick="location.reload()">Start New Quiz</button>
+</div>
+
+<!-- Load the Data File -->
+<script src="hands.js"></script>
+
+<!-- Application Logic -->
+<script>
+    let quizQueue = [];
+    let currentHandIndex = 0;
+
+    // 1. Initialize: Load categories from hands.js
+    window.onload = function() {
+        const categories = [...new Set(bridgeData.map(item => item.category))];
+        const catContainer = document.getElementById('category-list');
+        
+        categories.forEach(cat => {
+            const label = document.createElement('label');
+            label.className = 'cat-label';
+            label.innerHTML = `
+                <input type="checkbox" value="${cat}" checked> ${cat}
+            `;
+            catContainer.appendChild(label);
+        });
+    };
+
+    // 2. Start Quiz Logic
+    function startQuiz() {
+        // Get selected categories
+        const checkboxes = document.querySelectorAll('#category-list input:checked');
+        const selectedCats = Array.from(checkboxes).map(cb => cb.value);
+
+        if(selectedCats.length === 0) {
+            alert("Please select at least one category.");
+            return;
+        }
+
+        // Filter hands
+        const pool = bridgeData.filter(hand => selectedCats.includes(hand.category));
+        
+        // Shuffle and Pick 5
+        quizQueue = shuffleArray(pool).slice(0, 5);
+        
+        if(quizQueue.length === 0) {
+            alert("No hands found for these categories.");
+            return;
+        }
+
+        // Switch Screens
+        document.getElementById('setup-screen').classList.add('hidden');
+        document.getElementById('quiz-screen').classList.remove('hidden');
+        
+        currentHandIndex = 0;
+        loadHand(quizQueue[0]);
+    }
+
+    // 3. Render a Hand
+    function loadHand(handData) {
+        document.getElementById('category-display').textContent = handData.category;
+        document.getElementById('current-count').textContent = currentHandIndex + 1;
+        
+        const container = document.getElementById('auction-container');
+        container.innerHTML = ''; // Clear previous
+
+        const wrapper = document.createElement('div');
+        wrapper.className = 'bid-card';
+
+        handData.auction.forEach(step => {
+            const row = document.createElement('div');
+            row.className = 'bid-row';
+
+            // Bid Display (Left)
+            const callDiv = document.createElement('div');
+            callDiv.className = 'bid-call';
+            callDiv.innerHTML = formatBid(step.bid);
+
+            // Explanation Display (Right)
+            const explainDiv = document.createElement('div');
+            explainDiv.className = 'bid-explain-box';
+            
+            // Only add click listener if there is an explanation
+            if(step.explanation.trim() !== "") {
+                explainDiv.innerHTML = `<span class="reveal-text">Click to reveal meaning...</span><div class="answer">${step.explanation}</div>`;
+                explainDiv.onclick = function() {
+                    this.classList.add('revealed');
+                };
+            } else {
+                explainDiv.innerHTML = `<span style="color:#ccc;">(Pass / No alert)</span>`;
+                explainDiv.style.cursor = "default";
+            }
+
+            row.appendChild(callDiv);
+            row.appendChild(explainDiv);
+            wrapper.appendChild(row);
+        });
+
+        container.appendChild(wrapper);
+
+        // Update button text if last hand
+        const nextBtn = document.getElementById('next-btn');
+        if(currentHandIndex === quizQueue.length - 1) {
+            nextBtn.textContent = "Finish Quiz";
+        } else {
+            nextBtn.textContent = "Next Hand";
+        }
+    }
+
+    // 4. Next Hand Logic
+    function nextHand() {
+        currentHandIndex++;
+        if(currentHandIndex < quizQueue.length) {
+            loadHand(quizQueue[currentHandIndex]);
+        } else {
+            document.getElementById('quiz-screen').classList.add('hidden');
+            document.getElementById('result-screen').classList.remove('hidden');
+        }
+    }
+
+    // Helper: Shuffle Array (Fisher-Yates)
+    function shuffleArray(array) {
+        for (let i = array.length - 1; i > 0; i--) {
+            const j = Math.floor(Math.random() * (i + 1));
+            [array[i], array[j]] = [array[j], array[i]];
+        }
+        return array;
+    }
+
+    // Helper: Format Bids with Suit Symbols
+    function formatBid(bid) {
+        if(bid === "Pass") return "Pass";
+        if(bid === "Dbl") return "<span class='red'>X</span>";
+        
+        let suit = bid.slice(-1);
+        let rank = bid.slice(0, -1);
+        
+        let symbol = "";
+        let colorClass = "black";
+
+        switch(suit) {
+            case 'C': symbol = "♣"; colorClass = "black"; break;
+            case 'D': symbol = "♦"; colorClass = "red"; break;
+            case 'H': symbol = "♥"; colorClass = "red"; break;
+            case 'S': symbol = "♠"; colorClass = "black"; break;
+            case 'T': symbol = "NT"; rank = bid.slice(0, -2); break; // Handle NT
+            default: return bid;
+        }
+
+        return `<span class="${colorClass}">${rank}${symbol}</span>`;
+    }
+</script>
+
+</body>
+</html>
